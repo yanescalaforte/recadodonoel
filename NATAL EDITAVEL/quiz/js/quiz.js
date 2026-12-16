@@ -778,6 +778,41 @@
   }
 
   
+  // ---------- pedido do vídeo personalizado (sistema de acompanhamento) ----------
+  var NOEL_API = 'https://recado-noel-nu.vercel.app/api/pedido';
+  var NOEL_REMETENTE = { 'Mamãe': 'mamae', 'Papai': 'papai', 'Mamãe e Papai': 'mamae-papai', 'Vovó': 'vovo-a', 'Vovô': 'vovo-o',
+    'Vovó e Vovô': 'vovos', 'Bisa': 'bisa', 'Dinda': 'dinda', 'Dindo': 'dindo', 'Titia': 'tia', 'Titio': 'tio',
+    'Irmão': 'irmao', 'Irmã': 'irma', 'A família toda': 'familia' };
+  var NOEL_ORGULHO = { 'Aprendeu a ler': 'ler', 'Escreve o próprio nome': 'nome', 'Aprendeu a andar de bicicleta': 'bicicleta',
+    'Aprendeu a nadar': 'nadar', 'Deu tchau pra chupeta': 'chupeta', 'Largou a fralda': 'fralda', 'Dormiu no próprio quarto': 'dormir',
+    'Foi muito bem na escola': 'escola', 'A professora elogiou': 'elogio', 'Guardou os brinquedos': 'guardar', 'Ajudou em casa': 'ajudar',
+    'Dividiu os brinquedos': 'dividir', 'Comeu frutas e verduras': 'comer', 'Cuidou do irmãozinho ou irmãzinha': 'irmao',
+    'Teve coragem no médico': 'medico', 'Falou obrigado e por favor': 'educado', 'Fez novos amigos': 'amigos', 'Deu carinho aos avós': 'carinho',
+    'Aprendeu a amarrar o tênis': 'cadarco', 'Aprendeu a contar': 'contas' };
+  var NOEL_HOBBY = { 'jogar bola': 'bola', 'desenhar': 'desenho', 'dançar': 'danca', 'brincar de boneca': 'bonecas',
+    'andar de bicicleta': 'bike', 'montar bloquinhos': 'blocos', 'brincar na piscina': 'agua', 'cantar': 'musica', 'ouvir historinhas': 'historias' };
+  var NOEL_TRAVESSURA = { 'deixa os brinquedos espalhados pela casa': 'bagunca', 'demora pra ir dormir': 'cama',
+    'enrola na hora do banho': 'banho', 'faz careta pra verdura': 'comida', 'não quer largar o celular': 'tela' };
+
+  function montarPedidoNoel() {
+    var orgulhos = [];
+    d.orgulho.forEach(function (t) { var id = NOEL_ORGULHO[t]; if (id && orgulhos.indexOf(id) < 0) orgulhos.push(id); });
+    var extras = [];
+    if (NOEL_HOBBY[d.hobby]) extras.push('gostos_' + NOEL_HOBBY[d.hobby]);
+    if (NOEL_TRAVESSURA[d.travessura]) extras.push('travessuras_' + NOEL_TRAVESSURA[d.travessura]);
+    return {
+      email: d.email, nome: d.nome, idade: Number(d.idade) || 0,
+      // remetente digitado à mão ("Outro") não tem áudio gravado: usa "A família toda"
+      remetente: NOEL_REMETENTE[d.remetente] || 'familia',
+      orgulhos: orgulhos.slice(0, 4), extras: extras,
+      responsavel: d.responsavel, whatsapp: d.whatsapp, cidade: d.cidade, recado: d.recado, fora: !!d.fora,
+      remetenteOutro: d.remetente === 'outro' ? d.remetenteOutro : '',
+      orgulhoOutro: d.orgulhoOutraOn ? d.orgulhoOutra : '',
+      hobbyOutro: d.hobby === 'outro' ? d.hobbyOutro : '',
+      travessuraOutra: d.travessura === 'outra' ? d.travessuraOutra : ''
+    };
+  }
+
 function enviar() {
   if (window.recadoMetricas) recadoMetricas.ev('quiz_enviar');
 
@@ -834,9 +869,24 @@ function enviar() {
   function ir() { if (!foi) { foi = true; location.href = destino; } }
   var dados = { responsavel: d.responsavel, email: d.email, whatsapp: d.whatsapp, crianca: d.nome,
     idade: d.idade, cidade: d.cidade, remetente: remetente(), orgulho: orgulhoLista(), recado: d.recado, previa: PV.chave, fora: !!d.fora, voz_gerada: (d.vozSlug && normN(d.vozNome) === normN(d.nome)) ? d.vozSlug : '', falas: falas() };
-  if (PLANILHA_URL.indexOf('https://') !== 0) { ir(); return false; }
-  fetch(PLANILHA_URL, { method: 'POST', mode: 'no-cors', keepalive: true, body: JSON.stringify(dados) }).then(ir, ir);
-  setTimeout(ir, 2500);
+  if (PLANILHA_URL.indexOf('https://') === 0) {
+    try { fetch(PLANILHA_URL, { method: 'POST', mode: 'no-cors', keepalive: true, body: JSON.stringify(dados) }); } catch (e) {}
+  }
+  // cria o pedido do vídeo e leva o token no checkout (?callback=), para a Cakto ligar o pagamento ao pedido
+  try { localStorage.setItem('noel_email', d.email); } catch (e) {}
+  try {
+    fetch(NOEL_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify(montarPedidoNoel()) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.token) {
+          destino += (destino.indexOf('?') >= 0 ? '&' : '?') + 'callback=' + encodeURIComponent(j.token);
+          try { sessionStorage.setItem('rn-checkout', JSON.stringify({ t: Date.now(), url: destino })); } catch (e) {}
+        }
+      })
+      .catch(function () {})
+      .then(ir);
+  } catch (e) { ir(); }
+  setTimeout(ir, 4000);
 
   return false;
 }
